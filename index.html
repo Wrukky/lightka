@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport"
+      content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Lightka — Dark Shooter</title>
+
+<style>
+:root{
+  --bg1:#050508;
+  --bg2:#0b0b12;
+  --accent:#b26cff;
+  --neon:#8f4dff;
+  --enemy:#d6b8ff;
+  --text:#f2f2f7;
+}
+
+html,body{
+  margin:0;
+  height:100%;
+  background:
+    radial-gradient(circle at 20% 20%,#151526,transparent 60%),
+    linear-gradient(180deg,var(--bg1),var(--bg2));
+  font-family:system-ui;
+  color:var(--text);
+  overflow:hidden;
+}
+
+.game-wrapper{
+  height:100%;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding:12px;
+}
+
+.game-container{
+  position:relative;
+}
+
+canvas{
+  width:100%;
+  max-width:900px;
+  aspect-ratio:16/9;
+  background:rgba(10,10,20,0.95);
+  border-radius:16px;
+  box-shadow:0 0 50px rgba(143,77,255,0.3);
+  touch-action:none;
+}
+
+/* HUD */
+.hud{
+  position:absolute;
+  top:10px;
+  left:10px;
+  right:10px;
+  display:flex;
+  justify-content:space-between;
+  pointer-events:none;
+}
+
+.hud-box{
+  background:rgba(15,15,30,0.75);
+  backdrop-filter:blur(6px);
+  padding:8px 14px;
+  border-radius:12px;
+  box-shadow:0 0 20px rgba(143,77,255,0.25);
+  font-weight:600;
+}
+
+/* Overlay */
+.overlay{
+  position:absolute;
+  inset:0;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  background:rgba(5,5,10,0.75);
+  backdrop-filter:blur(6px);
+}
+
+.overlay-box{
+  background:rgba(15,15,30,0.9);
+  padding:28px;
+  border-radius:18px;
+  box-shadow:0 0 40px rgba(143,77,255,0.35);
+  text-align:center;
+}
+
+.overlay-box h1{
+  margin:0 0 10px;
+}
+
+.overlay-box button{
+  margin-top:14px;
+  padding:12px 22px;
+  border:none;
+  border-radius:12px;
+  background:linear-gradient(90deg,var(--accent),var(--neon));
+  color:white;
+  font-weight:700;
+  cursor:pointer;
+}
+</style>
+</head>
+
+<body>
+<div class="game-wrapper">
+  <div class="game-container">
+    <div class="hud">
+      <div class="hud-box" id="hp">HP: 10</div>
+      <div class="hud-box" id="score">Score: 0</div>
+    </div>
+
+    <div class="overlay" id="overlay">
+      <div class="overlay-box">
+        <h1 id="overlayTitle">Lightka</h1>
+        <p id="overlayText">Tap or press Start to begin</p>
+        <button id="startBtn">Start Game</button>
+      </div>
+    </div>
+
+    <canvas id="c"></canvas>
+  </div>
+</div>
+
+<script>
+/* ================= CANVAS ================= */
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+function resize(){
+  const ratio = 16/9;
+  let w = Math.min(window.innerWidth*0.95, 900);
+  let h = w / ratio;
+  if(h > window.innerHeight*0.9){
+    h = window.innerHeight*0.9;
+    w = h * ratio;
+  }
+  canvas.width = w;
+  canvas.height = h;
+}
+window.addEventListener('resize',resize);
+resize();
+
+/* ================= UI ================= */
+const hpEl = document.getElementById('hp');
+const scoreEl = document.getElementById('score');
+const overlay = document.getElementById('overlay');
+const overlayTitle = document.getElementById('overlayTitle');
+const overlayText = document.getElementById('overlayText');
+const startBtn = document.getElementById('startBtn');
+
+/* ================= ASSETS ================= */
+const playerImg = new Image();
+playerImg.src = 'lightka.png';
+
+/* ================= STATE ================= */
+let state;
+let running = false;
+
+const player = {
+  x:0,y:0,
+  speed:260,
+  fireCooldown:0
+};
+
+const keys = {};
+const pointer = {x:0,y:0,down:false};
+
+/* FIX: arrow keys + WASD both work */
+window.addEventListener('keydown',e=>{
+  keys[e.code] = true;
+});
+window.addEventListener('keyup',e=>{
+  keys[e.code] = false;
+});
+
+/* mouse + touch */
+function pointerPos(e){
+  const r = canvas.getBoundingClientRect();
+  const p = e.touches ? e.touches[0] : e;
+  pointer.x = p.clientX - r.left;
+  pointer.y = p.clientY - r.top;
+}
+
+canvas.addEventListener('mousemove',pointerPos);
+canvas.addEventListener('mousedown',e=>{pointer.down=true; pointerPos(e);});
+canvas.addEventListener('mouseup',()=>pointer.down=false);
+
+canvas.addEventListener('touchstart',e=>{pointer.down=true; pointerPos(e);});
+canvas.addEventListener('touchmove',pointerPos);
+canvas.addEventListener('touchend',()=>pointer.down=false);
+
+/* ================= HELPERS ================= */
+const rand=(a,b)=>Math.random()*(b-a)+a;
+
+/* ================= START / RESET ================= */
+function startGame(){
+  state = {
+    hp:10,
+    score:0,
+    enemies:[],
+    bullets:[]
+  };
+
+  player.x = canvas.width/2;
+  player.y = canvas.height/2;
+  player.fireCooldown = 0;
+
+  hpEl.textContent = 'HP: 10';
+  scoreEl.textContent = 'Score: 0';
+
+  overlay.style.display = 'none';
+  running = true;
+}
+startBtn.onclick = startGame;
+
+/* ================= ENEMIES ================= */
+function spawnEnemy(){
+  if(!running) return;
+  const side=Math.random();
+  let x,y;
+  if(side<0.25){x=-40;y=rand(0,canvas.height)}
+  else if(side<0.5){x=canvas.width+40;y=rand(0,canvas.height)}
+  else if(side<0.75){x=rand(0,canvas.width);y=-40}
+  else{x=rand(0,canvas.width);y=canvas.height+40}
+
+  state.enemies.push({x,y,hp:3,r:18});
+}
+setInterval(spawnEnemy,1200);
+
+/* ================= BULLETS ================= */
+function shoot(){
+  if(player.fireCooldown>0) return;
+
+  const angle = Math.atan2(pointer.y-player.y, pointer.x-player.x);
+  state.bullets.push({
+    x:player.x,
+    y:player.y,
+    vx:Math.cos(angle)*520,
+    vy:Math.sin(angle)*520,
+    life:1.2
+  });
+  player.fireCooldown = 0.18;
+}
+
+/* ================= GAME OVER ================= */
+function gameOver(){
+  running = false;
+  overlayTitle.textContent = 'Game Over';
+  overlayText.textContent = 'Score: ' + state.score;
+  startBtn.textContent = 'Restart';
+  overlay.style.display = 'flex';
+}
+
+/* ================= LOOP ================= */
+let last=performance.now();
+function loop(t){
+  const dt=(t-last)/1000;
+  last=t;
+
+  if(running){
+    /* movement FIXED */
+    let dx=0,dy=0;
+    if(keys['KeyW'] || keys['ArrowUp']) dy--;
+    if(keys['KeyS'] || keys['ArrowDown']) dy++;
+    if(keys['KeyA'] || keys['ArrowLeft']) dx--;
+    if(keys['KeyD'] || keys['ArrowRight']) dx++;
+
+    if(pointer.down){
+      dx = pointer.x - player.x;
+      dy = pointer.y - player.y;
+    }
+
+    const len=Math.hypot(dx,dy);
+    if(len>4){
+      player.x+=dx/len*player.speed*dt;
+      player.y+=dy/len*player.speed*dt;
+    }
+
+    player.x=Math.max(20,Math.min(canvas.width-20,player.x));
+    player.y=Math.max(20,Math.min(canvas.height-20,player.y));
+
+    /* shooting */
+    if(pointer.down) shoot();
+    if(player.fireCooldown>0) player.fireCooldown-=dt;
+
+    /* bullets */
+    state.bullets = state.bullets.filter(b=>{
+      b.x+=b.vx*dt;
+      b.y+=b.vy*dt;
+      b.life-=dt;
+      return b.life>0;
+    });
+
+    /* enemies */
+    state.enemies = state.enemies.filter(e=>{
+      const a=Math.atan2(player.y-e.y,player.x-e.x);
+      e.x+=Math.cos(a)*70*dt;
+      e.y+=Math.sin(a)*70*dt;
+
+      state.bullets.forEach(b=>{
+        if(Math.hypot(e.x-b.x,e.y-b.y)<e.r){
+          e.hp--; b.life=0;
+          if(e.hp<=0) state.score+=10;
+        }
+      });
+
+      if(Math.hypot(e.x-player.x,e.y-player.y)<24){
+        state.hp--;
+        hpEl.textContent = 'HP: '+state.hp;
+        return false;
+      }
+      return e.hp>0;
+    });
+
+    if(state.hp<=0) gameOver();
+  }
+
+  /* ================= RENDER ================= */
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  /* bullets */
+  ctx.fillStyle='#fff';
+  state?.bullets.forEach(b=>{
+    ctx.beginPath();
+    ctx.arc(b.x,b.y,3,0,Math.PI*2);
+    ctx.fill();
+  });
+
+  /* enemies with DEMON EYES */
+  state?.enemies.forEach(e=>{
+    ctx.save();
+    ctx.shadowColor='#b26cff';
+    ctx.shadowBlur=18;
+    ctx.fillStyle='#d6b8ff';
+    ctx.beginPath();
+    ctx.arc(e.x,e.y,e.r,0,Math.PI*2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.fillStyle='#ff2b2b';
+    ctx.beginPath();
+    ctx.arc(e.x-6,e.y-4,3,0,Math.PI*2);
+    ctx.arc(e.x+6,e.y-4,3,0,Math.PI*2);
+    ctx.fill();
+  });
+
+  /* player */
+  if(playerImg.complete){
+    ctx.save();
+    ctx.translate(player.x,player.y);
+    ctx.shadowColor='#8f4dff';
+    ctx.shadowBlur=32;
+    const pulse=1+Math.sin(t/240)*0.04;
+    ctx.scale(pulse,pulse);
+    ctx.drawImage(playerImg,-20,-28,40,56);
+    ctx.restore();
+  }
+
+  scoreEl.textContent = 'Score: '+(state?.score||0);
+
+  requestAnimationFrame(loop);
+}
+
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
