@@ -132,14 +132,33 @@ const ctx = canvas.getContext('2d');
 
 function resize(){
   const ratio = 16/9;
-  let w = Math.min(window.innerWidth*0.95, 900);
-  let h = w / ratio;
-  if(h > window.innerHeight*0.9){
-    h = window.innerHeight*0.9;
-    w = h * ratio;
+  const isMobile = window.innerWidth < 768;
+
+  let w, h;
+
+  if(isMobile){
+    // MUCH bigger on mobile
+    w = window.innerWidth * 0.98;
+    h = w / ratio;
+
+    // allow it to be taller on phones
+    if(h > window.innerHeight * 0.95){
+      h = window.innerHeight * 0.95;
+      w = h * ratio;
+    }
+  } else {
+    // desktop stays the same
+    w = Math.min(window.innerWidth * 0.95, 900);
+    h = w / ratio;
+
+    if(h > window.innerHeight * 0.9){
+      h = window.innerHeight * 0.9;
+      w = h * ratio;
+    }
   }
-  canvas.width = w;
-  canvas.height = h;
+
+  canvas.width = Math.floor(w);
+  canvas.height = Math.floor(h);
 }
 window.addEventListener('resize',resize);
 resize();
@@ -369,3 +388,5 @@ requestAnimationFrame(loop);
 </script>
 </body>
 </html>
+
+
