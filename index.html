@@ -23,12 +23,11 @@ html,body{
     radial-gradient(circle at 20% 20%,#151526,transparent 60%),
     linear-gradient(180deg,var(--bg1),var(--bg2));
   font-family:system-ui;
-  color:var(--text);
   overflow:hidden;
 }
 
 .game-wrapper{
-  height:100svh; /* REAL mobile viewport */
+  height:100svh;
   width:100vw;
   display:flex;
   align-items:center;
@@ -36,14 +35,11 @@ html,body{
   padding:0;
 }
 
-.game-container{
-  position:relative;
-}
+.game-container{position:relative;}
 
 canvas{
   display:block;
   background:rgba(10,10,20,0.95);
-  border-radius:0; /* mobile fullscreen */
   touch-action:none;
 }
 
@@ -60,10 +56,9 @@ canvas{
 
 .hud-box{
   background:rgba(15,15,30,0.75);
-  backdrop-filter:blur(6px);
   padding:8px 14px;
   border-radius:12px;
-  box-shadow:0 0 20px rgba(143,77,255,0.25);
+  color:white;
   font-weight:600;
 }
 
@@ -75,19 +70,14 @@ canvas{
   align-items:center;
   justify-content:center;
   background:rgba(5,5,10,0.75);
-  backdrop-filter:blur(6px);
 }
 
 .overlay-box{
   background:rgba(15,15,30,0.9);
   padding:28px;
   border-radius:18px;
-  box-shadow:0 0 40px rgba(143,77,255,0.35);
   text-align:center;
-}
-
-.overlay-box h1{
-  margin:0 0 10px;
+  color:white;
 }
 
 .overlay-box button{
@@ -100,13 +90,6 @@ canvas{
   font-weight:700;
   cursor:pointer;
 }
-
-      @media (max-width: 768px){
-  canvas{
-    border-radius:0;
-  }
-}
-
 </style>
 </head>
 
@@ -121,7 +104,7 @@ canvas{
     <div class="overlay" id="overlay">
       <div class="overlay-box">
         <h1 id="overlayTitle">Lightka</h1>
-        <p id="overlayText">Tap or press Start to begin</p>
+        <p id="overlayText">Tap or press Start</p>
         <button id="startBtn">Start Game</button>
       </div>
     </div>
@@ -136,32 +119,24 @@ const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
 
 function resize(){
-  const isMobile = window.innerWidth < 768;
-
-  if(isMobile){
-    // TRUE fullscreen on mobile
+  if(window.innerWidth < 768){
     const vw = window.visualViewport?.width || window.innerWidth;
     const vh = window.visualViewport?.height || window.innerHeight;
-
-    canvas.width = Math.floor(vw);
-    canvas.height = Math.floor(vh);
+    canvas.width = vw;
+    canvas.height = vh;
   } else {
-    // Desktop stays 16:9 and centered
     const ratio = 16/9;
-    let w = Math.min(window.innerWidth * 0.95, 900);
-    let h = w / ratio;
-
-    if(h > window.innerHeight * 0.9){
-      h = window.innerHeight * 0.9;
-      w = h * ratio;
+    let w = Math.min(window.innerWidth*0.95, 900);
+    let h = w/ratio;
+    if(h > window.innerHeight*0.9){
+      h = window.innerHeight*0.9;
+      w = h*ratio;
     }
-
-    canvas.width = Math.floor(w);
-    canvas.height = Math.floor(h);
+    canvas.width = w;
+    canvas.height = h;
   }
-
 }
-window.addEventListener('resize',resize);
+addEventListener('resize',resize);
 resize();
 
 /* ================= UI ================= */
@@ -176,107 +151,140 @@ const startBtn = document.getElementById('startBtn');
 const playerImg = new Image();
 playerImg.src = 'lightka.png';
 
-/* ================= STATE ================= */
-let state;
-let running = false;
-let pressStartTime = 0;
-let isLongPress = false;
+/* ================= SOUND ================= */
+let audioCtx;
 
-const player = {
-  x:0,y:0,
-  speed:260,
-  fireCooldown:0
-};
-
-const keys = {};
-const pointer = {x:0,y:0,down:false};
-
-/* FIX: arrow keys + WASD both work */
-window.addEventListener('keydown',e=>{
-  keys[e.code] = true;
-});
-window.addEventListener('keyup',e=>{
-  keys[e.code] = false;
-});
-
-/* mouse + touch */
-function pointerPos(e){
-  const r = canvas.getBoundingClientRect();
-  const p = e.touches ? e.touches[0] : e;
-  pointer.x = p.clientX - r.left;
-  pointer.y = p.clientY - r.top;
+function initAudio(){
+  if(!audioCtx){
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
 }
 
-canvas.addEventListener('mousemove',pointerPos);
-canvas.addEventListener('mousedown',e=>{pointer.down=true; pointerPos(e);});
+function playShoot(){
+  const o = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  o.type = 'square';
+  o.frequency.value = 700;
+  g.gain.value = 0.08;
+  o.connect(g);
+  g.connect(audioCtx.destination);
+  o.start();
+  o.stop(audioCtx.currentTime + 0.05);
+}
+
+function playHit(){
+  const o = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  o.type = 'sawtooth';
+  o.frequency.value = 180;
+  g.gain.value = 0.12;
+  o.connect(g);
+  g.connect(audioCtx.destination);
+  o.start();
+  o.stop(audioCtx.currentTime + 0.08);
+}
+
+function playGameOver(){
+  const o = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  o.type = 'triangle';
+  o.frequency.setValueAtTime(300,audioCtx.currentTime);
+  o.frequency.exponentialRampToValueAtTime(80,audioCtx.currentTime+0.6);
+  g.gain.value = 0.2;
+  o.connect(g);
+  g.connect(audioCtx.destination);
+  o.start();
+  o.stop(audioCtx.currentTime + 0.6);
+}
+
+/* ================= STATE ================= */
+let state, running=false;
+let pressStart=0, isLongPress=false;
+
+const player={x:0,y:0,speed:260,fireCooldown:0};
+const keys={}, pointer={x:0,y:0,down:false};
+
+/* Keyboard */
+addEventListener('keydown',e=>keys[e.code]=true);
+addEventListener('keyup',e=>keys[e.code]=false);
+
+/* Mouse */
+canvas.addEventListener('mousemove',e=>{
+  const r=canvas.getBoundingClientRect();
+  pointer.x=e.clientX-r.left;
+  pointer.y=e.clientY-r.top;
+});
+canvas.addEventListener('mousedown',()=>pointer.down=true);
 canvas.addEventListener('mouseup',()=>pointer.down=false);
 
-canvas.addEventListener('touchstart',e=>{pointer.down=true; pointerPos(e);});
-canvas.addEventListener('touchmove',pointerPos);
-canvas.addEventListener('touchend',()=>pointer.down=false);
-
-/* ================= HELPERS ================= */
-const rand=(a,b)=>Math.random()*(b-a)+a;
-
-/* ================= START / RESET ================= */
-function startGame(){
-  state = {
-    hp:10,
-    score:0,
-    enemies:[],
-    bullets:[]
-  };
-
-  player.x = canvas.width/2;
-  player.y = canvas.height/2;
-  player.fireCooldown = 0;
-
-  hpEl.textContent = 'HP: 10';
-  scoreEl.textContent = 'Score: 0';
-
-  overlay.style.display = 'none';
-  running = true;
-}
-startBtn.onclick = startGame;
-
-/* ================= ENEMIES ================= */
-function spawnEnemy(){
-  if(!running) return;
-  const side=Math.random();
-  let x,y;
-  if(side<0.25){x=-40;y=rand(0,canvas.height)}
-  else if(side<0.5){x=canvas.width+40;y=rand(0,canvas.height)}
-  else if(side<0.75){x=rand(0,canvas.width);y=-40}
-  else{x=rand(0,canvas.width);y=canvas.height+40}
-
-  state.enemies.push({x,y,hp:3,r:18});
-}
-setInterval(spawnEnemy,1200);
-
-/* ================= BULLETS ================= */
-function shoot(){
-  if(player.fireCooldown>0) return;
-
-  const angle = Math.atan2(pointer.y-player.y, pointer.x-player.x);
-  state.bullets.push({
-  x:player.x,
-  y:player.y,
-  vx:Math.cos(angle)*900,   // 🔥 MUCH faster bullets
-  vy:Math.sin(angle)*900,
-  life:0.9                 // shorter life so they don’t fly forever
+/* Touch */
+canvas.addEventListener('touchstart',e=>{
+  const t=e.touches[0];
+  const r=canvas.getBoundingClientRect();
+  pointer.x=t.clientX-r.left;
+  pointer.y=t.clientY-r.top;
+  pointer.down=true;
+  pressStart=performance.now();
+  isLongPress=false;
+});
+canvas.addEventListener('touchmove',e=>{
+  const t=e.touches[0];
+  const r=canvas.getBoundingClientRect();
+  pointer.x=t.clientX-r.left;
+  pointer.y=t.clientY-r.top;
+});
+canvas.addEventListener('touchend',()=>{
+  pointer.down=false;
+  isLongPress=false;
 });
 
-  player.fireCooldown = 0.08; // 🔫 rapid fire
+/* ================= START ================= */
+function startGame(){
+  initAudio();              // 🔊 unlock audio
+  state={hp:10,score:0,enemies:[],bullets:[]};
+  player.x=canvas.width/2;
+  player.y=canvas.height/2;
+  hpEl.textContent='HP: 10';
+  scoreEl.textContent='Score: 0';
+  overlay.style.display='none';
+  running=true;
+}
+startBtn.onclick=startGame;
 
+/* ================= ENEMIES ================= */
+setInterval(()=>{
+  if(!running) return;
+  const s=Math.random();
+  let x,y;
+  if(s<0.25){x=-40;y=Math.random()*canvas.height}
+  else if(s<0.5){x=canvas.width+40;y=Math.random()*canvas.height}
+  else if(s<0.75){x=Math.random()*canvas.width;y=-40}
+  else{x=Math.random()*canvas.width;y=canvas.height+40}
+  state.enemies.push({x,y,hp:3,r:18});
+},1200);
+
+/* ================= SHOOT ================= */
+function shoot(){
+  if(player.fireCooldown>0) return;
+  const a=Math.atan2(pointer.y-player.y,pointer.x-player.x);
+  state.bullets.push({
+    x:player.x,y:player.y,
+    vx:Math.cos(a)*900,
+    vy:Math.sin(a)*900,
+    life:0.9
+  });
+  player.fireCooldown=0.08;
+  playShoot();              // 🔫 sound
 }
 
 /* ================= GAME OVER ================= */
 function gameOver(){
-  running = false;
-  overlayTitle.textContent = 'Game Over';
-  overlayText.textContent = 'Score: ' + state.score;
-  startBtn.textContent = 'Restart';
-  overlay.style.display = 'flex';
+  running=false;
+  playGameOver();           // 💀 sound
+  overlayTitle.textContent='Game Over';
+  overlayText.textContent='Score: '+state.score;
+  startBtn.textContent='Restart';
+  overlay.style.display='flex';
 }
 
 /* ================= LOOP ================= */
@@ -286,16 +294,23 @@ function loop(t){
   last=t;
 
   if(running){
-    /* movement FIXED */
     let dx=0,dy=0;
-    if(keys['KeyW'] || keys['ArrowUp']) dy--;
-    if(keys['KeyS'] || keys['ArrowDown']) dy++;
-    if(keys['KeyA'] || keys['ArrowLeft']) dx--;
-    if(keys['KeyD'] || keys['ArrowRight']) dx++;
+
+    if(keys.KeyW||keys.ArrowUp) dy--;
+    if(keys.KeyS||keys.ArrowDown) dy++;
+    if(keys.KeyA||keys.ArrowLeft) dx--;
+    if(keys.KeyD||keys.ArrowRight) dx++;
 
     if(pointer.down){
-      dx = pointer.x - player.x;
-      dy = pointer.y - player.y;
+      if(!isLongPress && performance.now()-pressStart>180){
+        isLongPress=true;
+      }
+      if(!isLongPress){
+        dx=pointer.x-player.x;
+        dy=pointer.y-player.y;
+      } else {
+        shoot();
+      }
     }
 
     const len=Math.hypot(dx,dy);
@@ -307,20 +322,16 @@ function loop(t){
     player.x=Math.max(20,Math.min(canvas.width-20,player.x));
     player.y=Math.max(20,Math.min(canvas.height-20,player.y));
 
-    /* shooting */
-    if(pointer.down) shoot();
     if(player.fireCooldown>0) player.fireCooldown-=dt;
 
-    /* bullets */
-    state.bullets = state.bullets.filter(b=>{
+    state.bullets=state.bullets.filter(b=>{
       b.x+=b.vx*dt;
       b.y+=b.vy*dt;
       b.life-=dt;
       return b.life>0;
     });
 
-    /* enemies */
-    state.enemies = state.enemies.filter(e=>{
+    state.enemies=state.enemies.filter(e=>{
       const a=Math.atan2(player.y-e.y,player.x-e.x);
       e.x+=Math.cos(a)*70*dt;
       e.y+=Math.sin(a)*70*dt;
@@ -328,13 +339,14 @@ function loop(t){
       state.bullets.forEach(b=>{
         if(Math.hypot(e.x-b.x,e.y-b.y)<e.r){
           e.hp--; b.life=0;
+          playHit();          // 👁️ hit sound
           if(e.hp<=0) state.score+=10;
         }
       });
 
       if(Math.hypot(e.x-player.x,e.y-player.y)<24){
         state.hp--;
-        hpEl.textContent = 'HP: '+state.hp;
+        hpEl.textContent='HP: '+state.hp;
         return false;
       }
       return e.hp>0;
@@ -343,10 +355,8 @@ function loop(t){
     if(state.hp<=0) gameOver();
   }
 
-  /* ================= RENDER ================= */
   ctx.clearRect(0,0,canvas.width,canvas.height);
 
-  /* bullets */
   ctx.fillStyle='#fff';
   state?.bullets.forEach(b=>{
     ctx.beginPath();
@@ -354,17 +364,11 @@ function loop(t){
     ctx.fill();
   });
 
-  /* enemies with DEMON EYES */
   state?.enemies.forEach(e=>{
-    ctx.save();
-    ctx.shadowColor='#b26cff';
-    ctx.shadowBlur=18;
     ctx.fillStyle='#d6b8ff';
     ctx.beginPath();
     ctx.arc(e.x,e.y,e.r,0,Math.PI*2);
     ctx.fill();
-    ctx.restore();
-
     ctx.fillStyle='#ff2b2b';
     ctx.beginPath();
     ctx.arc(e.x-6,e.y-4,3,0,Math.PI*2);
@@ -372,30 +376,15 @@ function loop(t){
     ctx.fill();
   });
 
-  /* player */
-  if(playerImg.complete){
-    ctx.save();
-    ctx.translate(player.x,player.y);
-    ctx.shadowColor='#8f4dff';
-    ctx.shadowBlur=32;
-    const pulse=1+Math.sin(t/240)*0.04;
-    ctx.scale(pulse,pulse);
-    ctx.drawImage(playerImg,-20,-28,40,56);
-    ctx.restore();
-  }
+  ctx.save();
+  ctx.translate(player.x,player.y);
+  ctx.drawImage(playerImg,-20,-28,40,56);
+  ctx.restore();
 
-  scoreEl.textContent = 'Score: '+(state?.score||0);
-
+  scoreEl.textContent='Score: '+(state?.score||0);
   requestAnimationFrame(loop);
 }
-
 requestAnimationFrame(loop);
 </script>
 </body>
 </html>
-
-
-
-
-
-
