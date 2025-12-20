@@ -179,6 +179,8 @@ playerImg.src = 'lightka.png';
 /* ================= STATE ================= */
 let state;
 let running = false;
+let pressStartTime = 0;
+let isLongPress = false;
 
 const player = {
   x:0,y:0,
@@ -391,6 +393,7 @@ requestAnimationFrame(loop);
 </script>
 </body>
 </html>
+
 
 
 
