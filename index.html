@@ -257,13 +257,15 @@ function shoot(){
 
   const angle = Math.atan2(pointer.y-player.y, pointer.x-player.x);
   state.bullets.push({
-    x:player.x,
-    y:player.y,
-    vx:Math.cos(angle)*520,
-    vy:Math.sin(angle)*520,
-    life:1.2
-  });
-  player.fireCooldown = 0.18;
+  x:player.x,
+  y:player.y,
+  vx:Math.cos(angle)*900,   // 🔥 MUCH faster bullets
+  vy:Math.sin(angle)*900,
+  life:0.9                 // shorter life so they don’t fly forever
+});
+
+  player.fireCooldown = 0.08; // 🔫 rapid fire
+
 }
 
 /* ================= GAME OVER ================= */
@@ -346,7 +348,7 @@ function loop(t){
   ctx.fillStyle='#fff';
   state?.bullets.forEach(b=>{
     ctx.beginPath();
-    ctx.arc(b.x,b.y,3,0,Math.PI*2);
+    ctx.arc(b.x,b.y,4,0,Math.PI*2);
     ctx.fill();
   });
 
@@ -389,6 +391,7 @@ requestAnimationFrame(loop);
 </script>
 </body>
 </html>
+
 
 
 
